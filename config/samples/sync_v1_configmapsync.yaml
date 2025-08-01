@@ -1,0 +1,14 @@
+apiVersion: sync.local.dev/v1
+kind: ConfigmapSync
+metadata:
+  labels:
+    app.kubernetes.io/name: configmapsyncoperator
+    app.kubernetes.io/managed-by: kustomize
+  name: configmapsync-sample
+spec:
+  sourceNamespace: source-ns
+  sourceConfigmap: test-config
+  targetNamespaces:
+    - target-ns-1
+    - target-ns-2
+  syncInterval: 30s
