@@ -12,7 +12,7 @@ A Kubernetes operator that automatically syncs ConfigMaps between different name
 
 ## Prerequisites
 
-- Go version v1.24.0+
+- Go version v1.23.0+
 - Docker version 17.03+
 - kubectl version v1.11.3+
 - KIND (for local development) or access to a Kubernetes cluster
