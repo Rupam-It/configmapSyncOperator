@@ -1,121 +1,216 @@
-# configmapsyncoperator
-// TODO(user): Add simple overview of use/purpose
+# ConfigMapSync Operator
 
-## Description
-// TODO(user): An in-depth paragraph about your project and overview of use
+A Kubernetes operator that automatically syncs ConfigMaps between different namespaces. This operator watches for `ConfigmapSync` custom resources and ensures that specified ConfigMaps are replicated across target namespaces.
 
-## Getting Started
+## Features
 
-### Prerequisites
-- go version v1.24.0+
-- docker version 17.03+.
-- kubectl version v1.11.3+.
-- Access to a Kubernetes v1.11.3+ cluster.
+- 🔄 **Automatic Sync**: Syncs ConfigMaps from source namespace to multiple target namespaces
+- ⏱️ **Configurable Intervals**: Set custom sync intervals (default: 30s)
+- 🏷️ **Smart Labeling**: Automatically labels synced ConfigMaps for easy identification
+- 🧹 **Cleanup**: Automatically removes synced ConfigMaps when the operator is deleted
+- 📊 **Status Tracking**: Tracks sync status and last sync time
 
-### To Deploy on the cluster
-**Build and push your image to the location specified by `IMG`:**
+## Prerequisites
 
-```sh
-make docker-build docker-push IMG=<some-registry>/configmapsyncoperator:tag
+- Go version v1.24.0+
+- Docker version 17.03+
+- kubectl version v1.11.3+
+- KIND (for local development) or access to a Kubernetes cluster
+- Make
+
+## Quick Start
+
+### 1. Build the Operator
+
+```bash
+# Build the Docker image
+make docker-build IMG=configmapsync-operator:dev
 ```
 
-**NOTE:** This image ought to be published in the personal registry you specified.
-And it is required to have access to pull the image from the working environment.
-Make sure you have the proper permission to the registry if the above commands don’t work.
+### 2. Load Image into KIND Cluster
 
-**Install the CRDs into the cluster:**
-
-```sh
-make install
+```bash
+# Load the image into your KIND cluster
+kind load docker-image configmapsync-operator:dev --name operator-dev
 ```
 
-**Deploy the Manager to the cluster with the image specified by `IMG`:**
+*Note: Replace `operator-dev` with your actual KIND cluster name if different*
 
-```sh
-make deploy IMG=<some-registry>/configmapsyncoperator:tag
+### 3. Deploy to Cluster
+
+```bash
+# Deploy the operator with all required resources (CRDs, RBAC, Deployment)
+make deploy IMG=configmapsync-operator:dev
 ```
 
-> **NOTE**: If you encounter RBAC errors, you may need to grant yourself cluster-admin
-privileges or be logged in as admin.
+### 4. Verify Deployment
 
-**Create instances of your solution**
-You can apply the samples (examples) from the config/sample:
-
-```sh
-kubectl apply -k config/samples/
+```bash
+# Check if the operator pod is running
+kubectl get pods -A | grep configmapsync
 ```
 
->**NOTE**: Ensure that the samples has default values to test it out.
-
-### To Uninstall
-**Delete the instances (CRs) from the cluster:**
-
-```sh
-kubectl delete -k config/samples/
+You should see something like:
+```
+configmapsyncoperator-system   configmapsyncoperator-controller-manager-xxxxx   1/1     Running   0   30s
 ```
 
-**Delete the APIs(CRDs) from the cluster:**
+## Testing the Operator
 
-```sh
+### 1. Create Test Namespaces
+
+```bash
+kubectl create namespace target-ns-1
+kubectl create namespace target-ns-2
+```
+
+### 2. Create a Source ConfigMap
+
+```bash
+kubectl create configmap my-config \
+  --from-literal=key1=value1 \
+  --from-literal=key2=value2 \
+  -n default
+```
+
+### 3. Create ConfigmapSync Resource
+
+```bash
+kubectl apply -f - <<EOF
+apiVersion: sync.local.dev/v1
+kind: ConfigmapSync
+metadata:
+  name: test-sync
+  namespace: default
+spec:
+  sourceConfigmap: my-config
+  sourceNamespace: default
+  targetNamespaces:
+  - target-ns-1
+  - target-ns-2
+  syncInterval: "30s"
+EOF
+```
+
+### 4. Verify Sync Status
+
+```bash
+# Check the ConfigmapSync status
+kubectl get configmapsync -n default
+kubectl describe configmapsync test-sync -n default
+
+# Verify ConfigMaps in target namespaces
+kubectl get configmaps -n target-ns-1
+kubectl get configmaps -n target-ns-2
+```
+
+### 5. Test Real-time Updates
+
+```bash
+# Update the source ConfigMap
+kubectl patch configmap my-config -n default \
+  --type='merge' \
+  -p='{"data":{"key3":"value3"}}'
+
+# Wait a few seconds and check if changes are synced
+kubectl get configmap my-config -n target-ns-1 -o yaml
+```
+
+### 6. Check Operator Logs
+
+```bash
+# Get the operator pod name
+POD_NAME=$(kubectl get pods -n configmapsyncoperator-system -l app.kubernetes.io/name=configmapsyncoperator -o jsonpath='{.items[0].metadata.name}')
+
+# View logs
+kubectl logs $POD_NAME -n configmapsyncoperator-system --tail=20
+```
+
+## Configuration
+
+### ConfigmapSync Resource Spec
+
+```yaml
+apiVersion: sync.local.dev/v1
+kind: ConfigmapSync
+metadata:
+  name: my-sync
+  namespace: default
+spec:
+  sourceConfigmap: "config-to-sync"      # Name of source ConfigMap
+  sourceNamespace: "source-namespace"    # Namespace of source ConfigMap
+  targetNamespaces:                      # List of target namespaces
+  - "target-ns-1"
+  - "target-ns-2"
+  syncInterval: "30s"                    # Optional: sync interval (default: 30s)
+```
+
+### Status Fields
+
+The operator automatically updates the status with:
+- `lastSyncTime`: Timestamp of the last successful sync
+- `syncedNamespaces`: List of namespaces where ConfigMaps were synced
+
+## Cleanup
+
+### Remove ConfigmapSync Resources
+
+```bash
+# Delete the ConfigmapSync resource (this will also delete synced ConfigMaps)
+kubectl delete configmapsync test-sync -n default
+```
+
+### Uninstall the Operator
+
+```bash
+# Remove the operator deployment
+make undeploy
+
+# Remove CRDs
 make uninstall
 ```
 
-**UnDeploy the controller from the cluster:**
+## Troubleshooting
 
-```sh
-make undeploy
+### Check Operator Status
+
+```bash
+# Check if operator is running
+kubectl get pods -n configmapsyncoperator-system
+
+# Check operator logs
+kubectl logs -n configmapsyncoperator-system -l app.kubernetes.io/name=configmapsyncoperator --tail=50
 ```
 
-## Project Distribution
+### Common Issues
 
-Following the options to release and provide this solution to the users.
+1. **Source ConfigMap not found**: Ensure the source ConfigMap exists in the specified namespace
+2. **Permission errors**: The operator needs RBAC permissions to manage ConfigMaps across namespaces
+3. **Sync not working**: Check the operator logs for reconciliation errors
 
-### By providing a bundle with all YAML files
+## Development
 
-1. Build the installer for the image built and published in the registry:
+### Local Development
 
-```sh
-make build-installer IMG=<some-registry>/configmapsyncoperator:tag
+```bash
+# Generate manifests
+make manifests
+
+# Generate code
+make generate
+
+# Run tests
+make test
+
+# Build for local testing
+make docker-build IMG=configmapsync-operator:dev
 ```
 
-**NOTE:** The makefile target mentioned above generates an 'install.yaml'
-file in the dist directory. This file contains all the resources built
-with Kustomize, which are necessary to install this project without its
-dependencies.
+### Available Make Targets
 
-2. Using the installer
-
-Users can just run 'kubectl apply -f <URL for YAML BUNDLE>' to install
-the project, i.e.:
-
-```sh
-kubectl apply -f https://raw.githubusercontent.com/<org>/configmapsyncoperator/<tag or branch>/dist/install.yaml
+```bash
+make help  # Show all available make targets
 ```
-
-### By providing a Helm Chart
-
-1. Build the chart using the optional helm plugin
-
-```sh
-kubebuilder edit --plugins=helm/v1-alpha
-```
-
-2. See that a chart was generated under 'dist/chart', and users
-can obtain this solution from there.
-
-**NOTE:** If you change the project, you need to update the Helm Chart
-using the same command above to sync the latest changes. Furthermore,
-if you create webhooks, you need to use the above command with
-the '--force' flag and manually ensure that any custom configuration
-previously added to 'dist/chart/values.yaml' or 'dist/chart/manager/manager.yaml'
-is manually re-applied afterwards.
-
-## Contributing
-// TODO(user): Add detailed information on how you would like others to contribute to this project
-
-**NOTE:** Run `make help` for more information on all potential `make` targets
-
-More information can be found via the [Kubebuilder Documentation](https://book.kubebuilder.io/introduction.html)
 
 ## License
 

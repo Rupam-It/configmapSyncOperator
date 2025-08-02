@@ -203,13 +203,6 @@ func (r *ConfigmapSyncReconciler) syncToTargetNamespace(ctx context.Context, sou
 			Data: sourceConfigMap.Data,
 		}
 
-		// Set owner reference for cleanup
-		err = controllerutil.SetControllerReference(configSync, targetConfigMap, r.Scheme)
-		if err != nil {
-			log.Error(err, "Failed to set controller reference")
-			return err
-		}
-
 		err = r.Create(ctx, targetConfigMap)
 		if err != nil {
 			log.Error(err, "Failed to create target configmap", "target", targetKey)
